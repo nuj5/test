@@ -138,13 +138,16 @@ local function wireIcon(btn, pieces)
 end
 local function gearBuild(p, s)
 	local pcs = {}
-	local ring = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(s * .52, s * .52), BackgroundTransparency = 1})
+	local mid = UDim2.fromScale(.5, .5)
+	local thick = math.max(1.5, s * .12)
+	local inner = s * .42
+	local ring = frame(p, {AnchorPoint = V2(.5, .5), Position = mid, Size = UDim2.fromOffset(inner, inner), BackgroundTransparency = 1})
 	new("UICorner", {CornerRadius = UDim.new(1, 0)}, ring)
-	pcs[1] = {new("UIStroke", {Thickness = math.max(1.2, s * .15)}, ring), "Color"}
+	pcs[1] = {new("UIStroke", {Thickness = thick}, ring), "Color"}
+	local tw, tl = math.max(2, s * .15), s * .2
 	for i = 0, 7 do
-		local a = math.rad(i * 45)
-		local t = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromOffset(s / 2 + math.cos(a) * s * .37, s / 2 + math.sin(a) * s * .37),
-			Size = UDim2.fromOffset(s * .2, s * .24), Rotation = i * 45 + 90})
+		local holder = frame(p, {AnchorPoint = V2(.5, .5), Position = mid, Size = UDim2.fromOffset(s, s), BackgroundTransparency = 1, Rotation = i * 45})
+		local t = frame(holder, {AnchorPoint = V2(.5, 0), Position = UDim2.fromScale(.5, 0), Size = UDim2.fromOffset(tw, tl)})
 		pcs[#pcs + 1] = {t, "BackgroundColor3"}
 	end
 	return pcs
@@ -158,12 +161,14 @@ local function searchBuild(p)
 	return {{st, "Color"}, {h, "BackgroundColor3"}}
 end
 local function brushBuild(p)
-	local hd = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromOffset(6, 12), Size = UDim2.fromOffset(3, 10), Rotation = 45})
-	new("UICorner", {CornerRadius = UDim.new(0, 1)}, hd)
-	local fe = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromOffset(10.2, 7.8), Size = UDim2.fromOffset(5, 2), Rotation = 45})
-	local tip = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromOffset(12.6, 5.4), Size = UDim2.fromOffset(5, 6), Rotation = 45})
-	new("UICorner", {CornerRadius = UDim.new(0, 2)}, tip)
-	return {{hd, "BackgroundColor3"}, {fe, "BackgroundColor3"}, {tip, "BackgroundColor3"}}
+	local holder = frame(p, {AnchorPoint = V2(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Rotation = 45})
+	local tip = frame(holder, {Position = UDim2.fromOffset(6, 0), Size = UDim2.fromOffset(6, 7)})
+	new("UICorner", {CornerRadius = UDim.new(0, 3)}, tip)
+	local ferrule = frame(holder, {Position = UDim2.fromOffset(5, 8), Size = UDim2.fromOffset(8, 3)})
+	new("UICorner", {CornerRadius = UDim.new(0, 1)}, ferrule)
+	local handle = frame(holder, {Position = UDim2.fromOffset(7.5, 11), Size = UDim2.fromOffset(3, 7)})
+	new("UICorner", {CornerRadius = UDim.new(0, 1.5)}, handle)
+	return {{tip, "BackgroundColor3"}, {ferrule, "BackgroundColor3"}, {handle, "BackgroundColor3"}}
 end
 
 ---------------------------------------------------------------- elements
@@ -574,23 +579,37 @@ function Lib:CreateWindow(opts)
 		b.InputBegan:Connect(function(i) if isPress(i) then startDrag() end end)
 	end
 
-	-- logo cube + name
+	-- logo: rotating tesseract (4D hypercube projected to 2D)
 	local CubeBox = frame(Main, {Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1})
-	local CV, CE, edges = {}, {}, {}
-	for x = -1, 1, 2 do for y = -1, 1, 2 do for z = -1, 1, 2 do CV[#CV + 1] = Vector3.new(x, y, z) end end end
-	for i = 1, 8 do
-		for j = i + 1, 8 do
-			local d, c = CV[i] - CV[j], 0
-			if d.X ~= 0 then c += 1 end
-			if d.Y ~= 0 then c += 1 end
-			if d.Z ~= 0 then c += 1 end
-			if c == 1 then CE[#CE + 1] = {i, j} end
+	local TV, TE, edges, nodes = {}, {}, {}, {}
+	for n = 0, 15 do
+		TV[#TV + 1] = {n % 2 == 0 and -1 or 1, math.floor(n / 2) % 2 == 0 and -1 or 1, math.floor(n / 4) % 2 == 0 and -1 or 1, math.floor(n / 8) % 2 == 0 and -1 or 1}
+	end
+	for i = 1, 16 do
+		for j = i + 1, 16 do
+			local diff, axis = 0, 0
+			for k = 1, 4 do
+				if TV[i][k] ~= TV[j][k] then diff += 1; axis = k end
+			end
+			if diff == 1 then TE[#TE + 1] = {i, j, axis == 4} end
 		end
 	end
-	for i = 1, #CE do
+	for i = 1, #TE do
 		local f = frame(CubeBox, {AnchorPoint = V2(.5, .5), Size = UDim2.fromOffset(10, 1.5)})
-		bind(f, "BackgroundColor3", "Cube")
+		bind(f, "BackgroundColor3", TE[i][3] and "Text" or "Cube")
 		edges[i] = f
+	end
+	for i = 1, 16 do
+		local d = frame(CubeBox, {AnchorPoint = V2(.5, .5), Size = UDim2.fromOffset(3, 3), ZIndex = 2})
+		new("UICorner", {CornerRadius = UDim.new(1, 0)}, d)
+		bind(d, "BackgroundColor3", "Text")
+		nodes[i] = d
+	end
+	local function rot4(q, i, j, a)
+		local c, sn = math.cos(a), math.sin(a)
+		local qi, qj = q[i], q[j]
+		q[i] = qi * c - qj * sn
+		q[j] = qi * sn + qj * c
 	end
 	text(Main, opts.Name or "Tesseract", "Text", {Position = UDim2.fromOffset(58, 13), Size = UDim2.fromOffset(72, 18), TextSize = 14})
 	text(Main, opts.Sub or "hub", "Accent", {Position = UDim2.fromOffset(58, 30), Size = UDim2.fromOffset(72, 18), TextSize = 14})
@@ -891,7 +910,7 @@ function Lib:CreateWindow(opts)
 	end))
 	conn(UIS.InputEnded:Connect(function(i) if isPress(i) then Lib.Drag = false end end))
 
-	local ax, ay, az = .4, .7, .2
+	local a4 = 0
 	local fpsAcc, fpsN = 0, 0
 	conn(RunService.RenderStepped:Connect(function(dt)
 		if Theme.Rainbow then
@@ -899,23 +918,35 @@ function Lib:CreateWindow(opts)
 			applyTheme()
 		end
 		if Main.Visible and Theme.CubeOn then
-			ax += dt * .9 * Theme.CubeSpeed; ay += dt * 1.35 * Theme.CubeSpeed; az += dt * .55 * Theme.CubeSpeed
-			local rot = CFrame.Angles(ax, ay, az)
-			local P2, Z = {}, {}
-			for i, v in ipairs(CV) do
-				local p = rot:VectorToWorldSpace(v)
-				local s = 4 / (4 + p.Z)
-				P2[i] = V2(20 + p.X * Theme.CubeSize * s, 20 + p.Y * Theme.CubeSize * s)
-				Z[i] = p.Z
+			a4 += dt * Theme.CubeSpeed
+			local PX, PY, PW = {}, {}, {}
+			local sc = Theme.CubeSize * 1.4
+			for i, v in ipairs(TV) do
+				local q = {v[1], v[2], v[3], v[4]}
+				rot4(q, 1, 4, a4 * .9)
+				rot4(q, 2, 4, a4 * .55)
+				rot4(q, 1, 3, a4 * .7)
+				rot4(q, 2, 3, a4 * .35)
+				local f = 3 / (4 - q[4])
+				PX[i] = 20 + q[1] * f * sc
+				PY[i] = 20 + q[2] * f * sc
+				PW[i] = q[4]
+				local n = nodes[i]
+				n.Position = UDim2.fromOffset(PX[i], PY[i])
+				local k = 2 + 2.5 * math.clamp((q[4] + 2) / 4, 0, 1)
+				n.Size = UDim2.fromOffset(k, k)
+				n.BackgroundTransparency = .5 - .5 * math.clamp((q[4] + 2) / 4, 0, 1)
 			end
-			for i, ed in ipairs(CE) do
-				local a, b = P2[ed[1]], P2[ed[2]]
-				local d = b - a
-				local f = edges[i]
-				f.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
-				f.Size = UDim2.fromOffset(d.Magnitude + Theme.CubeThick * .5, Theme.CubeThick)
-				f.Rotation = math.deg(math.atan2(d.Y, d.X))
-				f.BackgroundTransparency = .55 - .55 * math.clamp(((Z[ed[1]] + Z[ed[2]]) / 2 + 1.8) / 3.6, 0, 1)
+			for i, ed in ipairs(TE) do
+				local ia, ib = ed[1], ed[2]
+				local ax1, ay1, bx1, by1 = PX[ia], PY[ia], PX[ib], PY[ib]
+				local dx, dy = bx1 - ax1, by1 - ay1
+				local fr = edges[i]
+				fr.Position = UDim2.fromOffset((ax1 + bx1) / 2, (ay1 + by1) / 2)
+				fr.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + Theme.CubeThick * .5, Theme.CubeThick)
+				fr.Rotation = math.deg(math.atan2(dy, dx))
+				local depth = math.clamp(((PW[ia] + PW[ib]) / 2 + 2) / 4, 0, 1)
+				fr.BackgroundTransparency = math.min(.95, .7 - .65 * depth + (ed[3] and .2 or 0))
 			end
 		end
 		fpsN += 1; fpsAcc += dt
