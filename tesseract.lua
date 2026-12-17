@@ -347,6 +347,136 @@ function Container:Dropdown(name, o)
 	return obj
 end
 
+-- PlayerList: a scrollable, live-searchable list of players for picking one (single)
+-- or several (Multi = true). Rows highlight when selected, same visual language as
+-- Dropdown's popover rows. Callback receives a Player instance (single) or an array
+-- of Player instances (Multi), always excluding LocalPlayer.
+function Container:PlayerList(name, o)
+	o = o or {}
+	local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
+	local lp = Players.LocalPlayer
+	local multi = o.Multi
+	local rowCount = o.Rows or 5
+	local key = self:_key(name)
+	local listH = 20 + rowCount * 22
+	local row = self:_row(listH)
+	self:_reg(name, row)
+	text(row, name, "Dim", {Size = UDim2.new(1, 0, 0, 14)})
+	local searchBox = new("TextBox", {Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 20), Text = "",
+		PlaceholderText = "search players...", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+		BorderSizePixel = 0, Font = Theme.Font, TextSize = 12}, row)
+	bind(searchBox, "BackgroundColor3", "Background"); bind(searchBox, "TextColor3", "Text"); bind(searchBox, "PlaceholderColor3", "Dim")
+	new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, searchBox); corner(searchBox, -2); stroke(searchBox, "Border"); regText(searchBox)
+	local scroll = new("ScrollingFrame", {Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, listH - 40),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y}, row)
+	local sll = new("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, scroll)
+	local sel = multi and {} or nil -- set of Player -> true (multi), or a single Player (single)
+	local rowBtns = {}
+	local obj = {}
+	local function isSel(p)
+		if multi then return sel[p] == true end
+		return sel == p
+	end
+	local function selectedList()
+		local out = {}
+		if multi then
+			for p in pairs(sel) do if p.Parent == Players then out[#out + 1] = p end end
+		elseif sel and sel.Parent == Players then
+			out[1] = sel
+		end
+		return out
+	end
+	local function flagValue()
+		if multi then
+			local names = {}
+			for _, p in ipairs(selectedList()) do names[#names + 1] = p.Name end
+			return names
+		end
+		local list = selectedList()
+		return list[1] and list[1].Name or nil
+	end
+	local function paintRows()
+		for p, btn in pairs(rowBtns) do
+			local on = isSel(p)
+			btn.BackgroundColor3 = Theme[on and "Accent" or "Background"]
+			local lbl = btn:FindFirstChildOfClass("TextLabel")
+			if lbl then lbl.TextColor3 = Theme[on and "Text" or "Dim"] end
+		end
+	end
+	local function pick(p)
+		if multi then
+			if sel[p] then sel[p] = nil else sel[p] = true end
+		else
+			sel = (sel == p) and nil or p
+		end
+		paintRows()
+		Lib.Flags[key] = flagValue()
+		fire(o, multi and selectedList() or (selectedList()[1]))
+	end
+	local query = ""
+	local function rebuild()
+		for _, c in ipairs(scroll:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+		table.clear(rowBtns)
+		local q = query:lower()
+		local shown = {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= lp then
+				if q == "" or p.DisplayName:lower():find(q, 1, true) or p.Name:lower():find(q, 1, true) then
+					shown[#shown + 1] = p
+				end
+			end
+		end
+		table.sort(shown, function(a, b) return a.DisplayName:lower() < b.DisplayName:lower() end)
+		if #shown == 0 then
+			text(scroll, q == "" and "no other players" or "no matches", "Dim", {Size = UDim2.new(1, 0, 0, 20)})
+		end
+		for i, p in ipairs(shown) do
+			local btn = new("TextButton", {Size = UDim2.new(1, 0, 0, 20), BorderSizePixel = 0, AutoButtonColor = false,
+				Text = "", LayoutOrder = i, BackgroundColor3 = Theme.Background}, scroll)
+			corner(btn, -2)
+			local lbl = text(btn, p.DisplayName .. "  (@" .. p.Name .. ")", "Dim", {Position = UDim2.fromOffset(6, 0),
+				Size = UDim2.new(1, -8, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd})
+			btn.MouseButton1Click:Connect(function() pick(p) end)
+			rowBtns[p] = btn
+		end
+		paintRows()
+	end
+	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		query = searchBox.Text
+		rebuild()
+	end)
+	conn(Players.PlayerAdded:Connect(rebuild))
+	conn(Players.PlayerRemoving:Connect(function(p)
+		if multi then sel[p] = nil elseif sel == p then sel = nil end
+		task.defer(rebuild)
+	end))
+	function obj:Get()
+		if multi then return selectedList() end
+		local list = selectedList()
+		return list[1]
+	end
+	function obj:Set(v, silent)
+		if multi then
+			sel = {}
+			for _, p in ipairs(type(v) == "table" and v or {}) do
+				if typeof(p) == "Instance" and p:IsA("Player") then sel[p] = true end
+			end
+		else
+			sel = (typeof(v) == "Instance" and v:IsA("Player")) and v or nil
+		end
+		paintRows()
+		Lib.Flags[key] = flagValue()
+		if not silent then fire(o, multi and selectedList() or selectedList()[1]) end
+	end
+	function obj:Clear() obj:Set(multi and {} or nil) end
+	rebuild()
+	self:_save(key, obj, o)
+	Lib.Flags[key] = flagValue()
+	return obj
+end
+Container.AddPlayerList = Container.PlayerList
+
 function Container:Keybind(name, o)
 	o = o or {}
 	local key = self:_key(name)
